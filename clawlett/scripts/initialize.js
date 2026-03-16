@@ -417,9 +417,10 @@ async function main() {
     const agentBalance = await provider.getBalance(agentWallet.address)
     console.log(`Balance: ${ethers.formatEther(agentBalance)} ETH`)
 
-    if (agentBalance < ethers.parseEther('0.000005')) {
+    const minFunding = chain.minFunding || '0.000005'
+    if (agentBalance < ethers.parseEther(minFunding)) {
         console.log(`\n⚠️  Agent needs gas for deployment.`)
-        console.log(`   Send at least 0.00002 ${chain.nativeToken} on ${chain.name} to: ${agentWallet.address}`)
+        console.log(`   Send at least ${minFunding} ${chain.nativeToken} on ${chain.name} to: ${agentWallet.address}`)
         console.log(`   Then run this script again.\n`)
         process.exit(0)
     }

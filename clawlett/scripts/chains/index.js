@@ -6,10 +6,12 @@ import fs from 'fs'
 import path from 'path'
 import baseChain from './base.js'
 import bnbChain from './bnb.js'
+import ethereumChain from './ethereum.js'
 
 const chains = {
     base: baseChain,
     bnb: bnbChain,
+    ethereum: ethereumChain,
 }
 
 export function getChain(name) {

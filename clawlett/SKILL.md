@@ -5,6 +5,7 @@ Secure token swaps and Trenches trading, powered by Safe + Zodiac Roles.
 **Supported chains:**
 - **Base** (Chain ID: 8453) — default. KyberSwap, CoW Protocol, Trenches, CNS.
 - **BNB Chain** (Chain ID: 56) — KyberSwap swaps + balance checking only.
+- **Ethereum Mainnet** (Chain ID: 1) — KyberSwap, CoW Protocol. Higher gas costs; minimum 0.002 ETH for agent funding.
 
 Swap engines:
 - **KyberSwap** (DEX aggregator for optimal routes) — default, available on all chains
@@ -332,6 +333,8 @@ Existing users with `config/wallet.json` (old flat structure) will be auto-migra
 | `BASE_RPC_URL` | Chain default | RPC endpoint (overrides chain config) |
 | `WALLET_CONFIG_DIR` | `config` | Base config directory |
 | `TRENCHES_API_URL` | `https://trenches.bid` | Trenches API endpoint |
+
+**RPC recommendation:** The default public RPCs work for basic usage but are rate-limited and less reliable. For Ethereum mainnet especially (where gas costs are higher and failed transactions are expensive), use a paid RPC provider like [Alchemy](https://www.alchemy.com/) or [Infura](https://www.infura.io/). Pass it via `--rpc` or the `BASE_RPC_URL` env var.
 
 ## Contracts (Base Mainnet)
 
