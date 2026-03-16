@@ -326,6 +326,16 @@ config/
 
 Existing users with `config/wallet.json` (old flat structure) will be auto-migrated to `config/base/wallet.json` on first run.
 
+### Wallet Config Options
+
+Optional fields in `wallet.json`:
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `maxSlippage` | `5` | Maximum allowed slippage percentage (e.g., `5` = 5%). Swaps that would exceed this are rejected. Applies to both KyberSwap and CoW Protocol. |
+
+To change, edit `config/<chain>/wallet.json` and add/modify the `maxSlippage` field.
+
 ### Environment Variables
 
 | Variable | Default | Description |
