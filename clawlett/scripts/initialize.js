@@ -25,6 +25,30 @@ import { getChain, getChainConfigDir, migrateConfigIfNeeded } from './chains/ind
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 
+<<<<<<< HEAD
+const DEFAULT_RPC_URL = 'https://mainnet.base.org'
+const CHAIN_ID = 8453
+const API_BASE_URL = process.env.WALLET_API_URL || 'https://trenches.bid'
+
+// Contract addresses
+const CONTRACTS = {
+    SafeProxyFactory: '0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2',
+    SafeSingletonL2: '0x3E5c63644E683549055b9Be8653de26E0B4CD36E',
+    CompatibilityFallbackHandler: '0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4',
+    MultiSend: '0xA238CBeb142c10Ef7Ad8442C6D1f9E89e07e7761',
+    RolesSingleton: '0x9646fDAD06d3e24444381f44362a3B0eB343D337',
+    ModuleProxyFactory: '0x000000000000aDdB49795b0f9bA5BC298cDda236',
+    AeroUniversalRouter: '0x6Df1c91424F79E40E33B1A48F0687B666bE71075',
+    ZodiacHelpers: '0x38441B5bd6370b000747c97a12877c83c0A32eaF',
+    KyberSwapRouter: '0x6131B5fae19EA4f9D964eAc0408E4408b66337b5',
+    IdentityRegistry: '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432',
+    CNS: '0x299319e0BC8d67e11AD8b17D4d5002033874De3a',
+    // Orderly Network — perps.eolas.fun (broker: eolas)
+    OrderlyVault: '0x816f722424B49Cf1275cc86DA9840Fbd5a6167e9',
+}
+
+=======
+>>>>>>> upstream/main
 // ABIs
 const SAFE_FACTORY_ABI = [
     'function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address)',
@@ -574,6 +598,10 @@ async function main() {
             to: rolesAddress,
             data: rolesInterface.encodeFunctionData('allowTarget', [ROLE_KEY, CONTRACTS.ZodiacHelpers, ExecutionOptions.Both]),
         })
+
+        // NOTE: Orderly Vault interactions are handled via ZodiacHelpers (orderlyDeposit wrapper).
+        // Direct Vault scoping is intentionally omitted — all permitted external calls
+        // go through ZodiacHelpers to maintain the unruggability guarantee.
 
         // Assign role to agent
         console.log('   - assignRoles(agent, WalletSwapper)')

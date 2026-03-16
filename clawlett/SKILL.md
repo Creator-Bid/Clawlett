@@ -250,8 +250,169 @@ Swap flow:
 4. **STOP and wait for the user to explicitly ask to execute** — do not proceed without confirmation
 5. Only after user confirms: execute via Safe + Roles
 
+## Perpetuals Trading (perps.eolas.fun)
+
+Trade perpetuals on **perps.eolas.fun**, powered by [Orderly Network](https://orderly.network) with broker ID `eolas`. Supports 95+ markets on Base Mainnet.
+
+**Architecture:**
+- **Agent wallet = Orderly account.** Registration, API key, and `accountId` all derive from the agent address. Orderly's `/v1/register_account` does `ecrecover(sig) == userAddress` — the Safe address cannot be used.
+- **Safe = USDC source.** Calls `Vault.depositTo(agentWallet, data)` via Zodiac Roles so the receiver is explicitly the agent (not `msg.sender`). This ensures `accountId` validates against the agent, not the Safe.
+- **USDC approval is a one-time Safe transaction** queued by `node perps.js setup` and executed by the Safe owner via the Safe app. Sets `USDC.approve(OrderlyVault, type(uint256).max)`. After this, deposits check allowance and skip re-approval. No private key is ever passed to the CLI.
+- **Withdrawals** go directly to the Safe address — the agent wallet never holds user funds, preserving the unruggability guarantee.
+- **ZodiacHelpers** is the single gateway for all permitted external calls. Orderly Vault deposit support requires a `depositToOrderly` wrapper in ZodiacHelpers (pending contract update). Direct Vault scoping in Roles is intentionally avoided.
+
+**Orderly API authentication:**
+- `orderly-account-id` header = `keccak256(abi.encode(agentAddress, keccak256(brokerId)))` — **NOT** `broker|address` format
+- Ed25519 key scope must be `trading,read` — `trading` alone blocks balance/position reads; `read` alone blocks order placement
+- Use `crypto.sign(null, data, key)` for Ed25519 signing — `createSign('Ed25519')` throws on Node.js v24+
+
+**Execution Policy:** Same as swaps — show preview by default, require explicit `--execute` flag (or explicit user confirmation) before sending any transaction.
+
+---
+
+### One-Time Setup
+
+> Run this once per wallet.
+
+```bash
+node scripts/perps.js setup
+```
+
+What this does:
+1. Generates (or loads) an Ed25519 API keypair → saved to `config/orderly.pk` + `config/orderly.pub`
+2. Registers the agent wallet with Orderly Network (`/v1/register_account`)
+3. Adds the Ed25519 key to the account with scope `trading,read` (`/v1/orderly_key`)
+4. Checks the Safe's USDC allowance for the Orderly Vault — if not set, prints the exact transaction data to queue in the **Safe app** (no private key needed in the CLI)
+
+The USDC approval is a **one-time Safe transaction** the owner executes via `app.safe.global`. The agent never handles the owner's private key.
+
+**If the Ed25519 key seems stale or gives auth errors:**
+```bash
+rm config/orderly.pk config/orderly.pub
+node scripts/perps.js setup
+```
+
+---
+
+### Deposit USDC
+
+```
+Deposit 100 USDC to Orderly for perps trading
+```
+
+```bash
+node scripts/perps.js deposit --amount 100            # dry-run preview
+node scripts/perps.js deposit --amount 100 --execute  # actually deposits
+```
+
+On-chain flow:
+1. Checks Safe's USDC allowance for OrderlyVault — prints Safe app transaction data if approval not set
+2. Calls `Vault.depositTo(agentWallet.address, depositData)` via `Roles.execTransactionWithRole` — receiver is explicitly the agent wallet
+
+Minimum deposit: no enforced minimum, but Orderly minimum order value is **$10 USDC**.
+
+---
+
+### Capabilities
+
+| Action | Autonomous | Notes |
+|--------|------------|-------|
+| Setup Orderly account | ⚠️ | One-time; USDC approval done via Safe app |
+| Check Orderly balance | ✅ | Shows Orderly, Safe, and agent USDC |
+| List markets | ✅ | 95+ perp markets on Base |
+| Get price / market info | ✅ | Mark price, funding rate, OI |
+| Deposit USDC | ⚠️ | Requires `--execute`; USDC approval must be set first |
+| Withdraw USDC | ⚠️ | Requires `--execute` |
+| Collect to Safe | ⚠️ | Forwards agent USDC → Safe; requires `--execute` |
+| Open long position | ⚠️ | Market or limit; requires `--execute`; min $10 notional |
+| Open short position | ⚠️ | Market or limit; requires `--execute`; min $10 notional |
+| Close position | ⚠️ | Market close; requires `--execute` |
+| View positions | ✅ | Shows all open positions + unrealized PnL |
+| View open orders | ✅ | Lists all pending orders |
+| Cancel order | ⚠️ | Requires `--execute` |
+
+---
+
+### Trading Commands
+
+```bash
+# Balance and markets
+node scripts/perps.js balance
+node scripts/perps.js markets
+node scripts/perps.js markets --filter BTC
+node scripts/perps.js price --symbol ETH
+
+# Open positions — preview then execute
+node scripts/perps.js long  --symbol BTC --size 0.00015   # ~$10 min at $70k BTC
+node scripts/perps.js long  --symbol ETH --size 0.005 --execute
+node scripts/perps.js short --symbol BTC --size 0.00015 --execute
+
+# Limit order
+node scripts/perps.js long  --symbol ETH --size 0.005 --limit 1950 --execute
+
+# Close position
+node scripts/perps.js close --symbol BTC
+node scripts/perps.js close --symbol BTC --execute
+
+# View state
+node scripts/perps.js positions
+node scripts/perps.js orders
+
+# Cancel order
+node scripts/perps.js cancel --order-id 12345
+
+# Withdraw from Orderly → agent wallet
+node scripts/perps.js withdraw --amount 50 --execute
+
+# Sweep agent wallet → Safe
+node scripts/perps.js collect --all --execute
+```
+
+**Symbol format:** Use short symbols (`ETH`, `BTC`, `SOL`) — resolved to `PERP_ETH_USDC` etc. automatically.
+
+**Minimum order:** $10 USDC notional value. Below this Orderly returns `-1102`.
+
+---
+
+### Known Gotchas
+
+| Issue | Cause | Fix |
+|-------|-------|-----|
+| `GS026 Invalid owner` | Agent is not a Safe owner (removed during init Step 7) | Owner txs must go through Safe app |
+| `ModuleTransactionFailed` | `approveForFactory` whitelist doesn't include OrderlyVault | Don't use `approveForFactory`; use `Safe.execTransaction` with owner sig |
+| `Invalid digest` | `createSign('Ed25519')` fails on Node.js v24 | Use `crypto.sign(null, data, key)` |
+| `-1004 account id not exist` | `orderly-account-id` header wrong format | Use keccak256 hash, not `broker\|address` |
+| `-1000 scope insufficient` | Ed25519 key registered with `trading` only | Re-register key with `trading,read` scope |
+| `-1616 orderlyKey already exists` | Key registered to a different/old account | Delete `orderly.pk` + `orderly.pub`, re-run setup |
+| `-1102 order value < $10` | Notional below minimum | Increase size; formula: `size = 10 / markPrice` |
+| Deposit runs without `--execute` | Missing flag check in handler | Always use `--execute` to send; default is dry-run |
+
+---
+
+### Contracts (Base Mainnet — Orderly Network)
+
+| Contract | Address | Description |
+|----------|---------|-------------|
+| Orderly Vault | `0x816f722424B49Cf1275cc86DA9840Fbd5a6167e9` | USDC deposit/withdrawal |
+| Verify Contract | `0x6F7a338F2aA472838dEFD3283eB360d4Dff5D203` | EIP-712 domain for on-chain messages |
+| USDC | `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` | Collateral token (6 decimals) |
+
+Orderly API: `https://api.orderly.org` · Broker ID: `eolas`
+
+---
+
 ## Scripts
 
+<<<<<<< HEAD
+| Script | Description |
+|--------|-------------|
+| `initialize.js` | Deploy Safe + Roles, register CNS name |
+| `swap.js` | Swap tokens via KyberSwap Aggregator (default, optimal routes) |
+| `cow.js` | Swap tokens via CoW Protocol (MEV-protected) |
+| `balance.js` | Check ETH and token balances |
+| `trenches.js` | Create and trade Trenches tokens via factory |
+| `perps.js` | Perpetuals trading on perps.eolas.fun via Orderly Network |
+=======
 | Script | Description | Chains |
 |--------|-------------|--------|
 | `initialize.js` | Deploy Safe + Roles, register CNS name | All |
@@ -261,6 +422,7 @@ Swap flow:
 | `trenches.js` | Create and trade Trenches tokens via factory | Base |
 
 All scripts accept `--chain <name>` (default: `base`).
+>>>>>>> upstream/main
 
 ### Examples
 
