@@ -112,7 +112,7 @@ async function buildAppData(slippageBips, cowConfig) {
     return appDataHash
 }
 
-async function submitCowOrder(quoteResponse, safeAddress, timeoutSeconds, cowConfig) {
+async function submitCowOrder(quoteResponse, safeAddress, timeoutSeconds, cowConfig, maxSlippagePct) {
     const q = quoteResponse.quote
 
     // Default 30 minutes — matches CoW FE. Solvers need time to batch orders.
@@ -125,9 +125,17 @@ async function submitCowOrder(quoteResponse, safeAddress, timeoutSeconds, cowCon
     const volumeSlippage = BigInt(q.sellAmount) * 5n / 1000n
     const totalSlippage = feeSlippage + volumeSlippage
     // Convert sell-token slippage to buy-token: slippage * buyAmount / sellAmount
-    const buySlippage = BigInt(q.sellAmount) > 0n
+    let buySlippage = BigInt(q.sellAmount) > 0n
         ? totalSlippage * BigInt(q.buyAmount) / BigInt(q.sellAmount)
         : BigInt(q.buyAmount) * 5n / 1000n
+
+    // Cap at maxSlippage (default 5%)
+    const maxSlippageBips = BigInt(Math.round((maxSlippagePct ?? 5) * 100))
+    const maxBuySlippage = BigInt(q.buyAmount) * maxSlippageBips / 10000n
+    if (buySlippage > maxBuySlippage) {
+        buySlippage = maxBuySlippage
+    }
+
     const discountedBuyAmount = (BigInt(q.buyAmount) - buySlippage).toString()
 
     // Build appData with slippage metadata (matches CoW FE)
@@ -337,6 +345,9 @@ async function main() {
         process.exit(1)
     }
 
+    // Enforce max slippage (default 5%)
+    const maxSlippagePct = config.maxSlippage ?? 5
+
     const cowConfig = chain.cow
     const wethAddress = chain.wrappedNative
 
@@ -446,9 +457,14 @@ async function main() {
     const displayFeeSlippage = feeAmount * 3n / 2n
     const displayVolSlippage = sellAmount * 5n / 1000n
     const displayTotalSlippage = displayFeeSlippage + displayVolSlippage
-    const displayBuySlippage = sellAmount > 0n
+    let displayBuySlippage = sellAmount > 0n
         ? displayTotalSlippage * buyAmount / sellAmount
         : buyAmount * 5n / 1000n
+    // Cap at maxSlippage
+    const maxBuySlippageDisplay = buyAmount * BigInt(Math.round(maxSlippagePct * 100)) / 10000n
+    if (displayBuySlippage > maxBuySlippageDisplay) {
+        displayBuySlippage = maxBuySlippageDisplay
+    }
     const minReceive = buyAmount - displayBuySlippage
     const slippagePct = Number(displayBuySlippage * 10000n / buyAmount) / 100
     console.log(`  You receive:  ~${formatAmount(buyAmount, tokenOut.decimals, tokenOut.symbol)}`)
@@ -493,7 +509,7 @@ async function main() {
     console.log('Step 1: Submitting order to CoW Protocol...')
     let orderUid, order
     try {
-        const result = await submitCowOrder(quoteResponse, safeAddress, args.timeout, cowConfig)
+        const result = await submitCowOrder(quoteResponse, safeAddress, args.timeout, cowConfig, maxSlippagePct)
         orderUid = result.orderUid
         order = result.order
     } catch (error) {

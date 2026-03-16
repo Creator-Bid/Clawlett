@@ -251,6 +251,14 @@ async function main() {
         process.exit(1)
     }
 
+    // Enforce max slippage (default 5%)
+    const maxSlippagePct = config.maxSlippage ?? 5
+    const maxSlippageBps = maxSlippagePct * 100
+    if (args.slippage > maxSlippageBps) {
+        console.error(`Error: Slippage ${args.slippage / 100}% exceeds maximum allowed ${maxSlippagePct}% (configured in wallet.json as maxSlippage)`)
+        process.exit(1)
+    }
+
     const rpcUrl = args.rpc || process.env.BASE_RPC_URL || chain.rpc
     const provider = new ethers.JsonRpcProvider(rpcUrl, chain.chainId, { staticNetwork: true })
     const safeAddress = config.safe
